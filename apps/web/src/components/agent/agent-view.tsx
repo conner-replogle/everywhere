@@ -650,6 +650,12 @@ function Composer({
     });
   };
 
+  // autoFocus misses a box that mounts disabled (not attached yet): focus it
+  // once it's ready, unless something else has taken focus meanwhile.
+  useEffect(() => {
+    if (ready && cellFocused && (document.activeElement === document.body || !document.activeElement)) ref.current?.focus();
+  }, [ready, cellFocused]);
+
   const pickCommand = (c: AgentCommand) => {
     setText(`/${c.name} `);
     setSlashDismissed(false);

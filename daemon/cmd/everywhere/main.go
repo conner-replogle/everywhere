@@ -42,6 +42,8 @@ Usage:
   everywhere daemon [--server URL]               run the daemon (systemd runs this)
   everywhere add [PATH] [--name NAME]            add a project (default: current directory)
   everywhere status                              show enrollment and service status
+  everywhere scratch [--terminal] [--print] [PROMPT...]  open a new Scratch thread on this device
+                                                 in the browser (--print: just print its link)
   everywhere service install|uninstall           manage the background service
   everywhere update                              install the latest release
   everywhere update --auto on|off|status         update by itself when idle (on by default)
@@ -71,6 +73,8 @@ func main() {
 		err = add(args)
 	case "status":
 		err = status()
+	case "scratch":
+		err = scratchCmd(args)
 	case "service":
 		err = serviceCmd(args)
 	case "update":
