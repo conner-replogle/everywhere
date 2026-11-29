@@ -357,7 +357,7 @@ function FileViewer({
   );
 }
 
-function TextLines({ text }: { text: string }) {
+export function TextLines({ text }: { text: string }) {
   const gutter = useMemo(() => {
     const n = text.split("\n").length - (text.endsWith("\n") ? 1 : 0);
     return Array.from({ length: Math.max(1, n) }, (_, i) => i + 1).join("\n");

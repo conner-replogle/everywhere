@@ -1,5 +1,16 @@
 import type { Process } from "@everywhere/protocol";
-import { ActivityIcon, ChartLineIcon, GlobeIcon, LayoutDashboardIcon, Maximize2Icon, Minimize2Icon, PlayIcon, RotateCcwIcon, SquareIcon, Trash2Icon } from "lucide-react";
+import {
+  ActivityIcon,
+  ChartLineIcon,
+  GlobeIcon,
+  LayoutDashboardIcon,
+  Maximize2Icon,
+  Minimize2Icon,
+  PlayIcon,
+  RotateCcwIcon,
+  SquareIcon,
+  XIcon,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -7,10 +18,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { DevicePeer } from "@/lib/peer";
 import { cn, errorMessage } from "@/lib/utils";
-import { useProcesses } from "./use-processes";
+import { useProcesses, useShownProcesses } from "./use-processes";
 import type { ProcessViewProps, ViewDef } from "@/plugins/types";
 import {
   CheckpointTrack,
+  failed,
   formatDuration,
   isRunning,
   StatRow,
@@ -32,6 +44,8 @@ interface ProcessesState {
   compare?: Record<string, string[]>;
   /** The selected process's pane fills the tab, the list hidden. */
   maximized?: boolean;
+  /** Opened because Claude started a process: it closes when none is left to show. */
+  auto?: boolean;
 }
 
 function parseState(s?: string): ProcessesState {
@@ -51,7 +65,7 @@ function ProcessList({
   onSelect,
   onStop,
   onRestart,
-  onRemove,
+  onDismiss,
   onOpenUrl,
 }: {
   processes: Process[];
@@ -60,7 +74,7 @@ function ProcessList({
   onSelect: (id: string) => void;
   onStop: (id: string) => Promise<void>;
   onRestart: (id: string) => Promise<void>;
-  onRemove: (id: string) => Promise<void>;
+  onDismiss: (id: string) => Promise<void>;
   onOpenUrl?: (url: string) => void;
 }) {
   // Keep the 1 Hz elapsed-time tick isolated to the list so ProcessPane and charts don't re-render every second.
@@ -81,7 +95,7 @@ function ProcessList({
             onSelect={() => onSelect(p.id)}
             onStop={() => onStop(p.id)}
             onRestart={() => onRestart(p.id)}
-            onRemove={() => onRemove(p.id)}
+            onDismiss={() => onDismiss(p.id)}
             onOpenUrl={onOpenUrl}
           />
         </li>
@@ -99,6 +113,7 @@ export function ProcessesView({
   onOpenUrl,
   show,
   views,
+  onClose,
 }: {
   peer: DevicePeer;
   /** The thread whose processes these are. */
@@ -112,11 +127,14 @@ export function ProcessesView({
   onOpenUrl?: (url: string) => void;
   /** A process to select (e.g. picked in the claude tab's overview); at makes picking it again count. */
   show?: { id: string; at: number };
+  /** Closes the tab: when it opened on its own and nothing is left to show. */
+  onClose?: () => void;
 }) {
   const list = useProcesses(peer, threadId);
   const { refetch } = list;
 
-  const processes = list.data ?? [];
+  // Running and failed ones; a clean finish goes (see useShownProcesses).
+  const processes = useShownProcesses(list.data ?? []);
   const [state, setState] = useState(() => parseState(initialState));
   const selected = state.selected;
   const shown = processes.find((p) => p.id === selected) ?? processes.find(isRunning) ?? processes[0];
@@ -127,6 +145,17 @@ export function ProcessesView({
     onStateChangeRef.current?.(JSON.stringify(next satisfies ProcessesState));
   };
   const select = (id: string) => save({ ...state, selected: id });
+
+  // A tab Claude opened goes when its last process does.
+  const hadAny = useRef(false);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const empty = processes.length === 0;
+  const auto = !!state.auto;
+  useEffect(() => {
+    if (!empty) hadAny.current = true;
+    else if (hadAny.current && auto) onCloseRef.current?.();
+  }, [empty, auto]);
 
   const showAt = show?.at;
   const showId = show?.id;
@@ -149,11 +178,13 @@ export function ProcessesView({
   };
 
   const active = processes.filter(isRunning).length;
+  const broken = processes.filter(failed).length;
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex h-8 shrink-0 items-center gap-2 border-b px-3 text-xs">
         <span className="text-muted-foreground">
-          {processes.length === 0 ? "No processes" : active > 0 ? `${active} running` : "None running"}
+          {[active > 0 && `${active} running`, broken > 0 && `${broken} failed`].filter(Boolean).join(" · ") ||
+            "Nothing running"}
         </span>
         {error && (
           <span className="min-w-0 truncate text-destructive" title={error}>
@@ -172,8 +203,8 @@ export function ProcessesView({
             <p className="text-destructive">{list.error}</p>
           ) : (
             <p className="max-w-72">
-              Dev servers, builds and scripts Claude starts show up here with their progress and logs. You can run one
-              yourself too.
+              Dev servers, builds and scripts Claude starts show up here with their progress and logs while they run.
+              You can run one yourself too.
             </p>
           )}
         </div>
@@ -186,7 +217,7 @@ export function ProcessesView({
             onSelect={select}
             onStop={(id) => act(() => peer.call("processes.stop", { id }, 15_000))}
             onRestart={(id) => act(() => peer.call("processes.restart", { id }, 15_000))}
-            onRemove={(id) => act(() => peer.call("processes.remove", { id }, 15_000))}
+            onDismiss={(id) => act(() => peer.call("processes.remove", { id }, 15_000))}
             onOpenUrl={onOpenUrl}
           />
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -324,7 +355,7 @@ function ProcessCard({
   onSelect,
   onStop,
   onRestart,
-  onRemove,
+  onDismiss,
   onOpenUrl,
 }: {
   process: Process;
@@ -333,7 +364,7 @@ function ProcessCard({
   onSelect: () => void;
   onStop: () => Promise<void>;
   onRestart: () => Promise<void>;
-  onRemove: () => Promise<void>;
+  onDismiss: () => Promise<void>;
   onOpenUrl?: (url: string) => void;
 }) {
   const [busy, setBusy] = useState(false);
@@ -373,21 +404,14 @@ function ProcessCard({
               <SquareIcon />
             </Button>
           )}
-          {p.command && (
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              disabled={busy}
-              onClick={run(onRestart)}
-              aria-label="Restart"
-              title={running ? "Restart" : "Run again"}
-            >
+          {running && p.command && (
+            <Button variant="ghost" size="icon-sm" disabled={busy} onClick={run(onRestart)} aria-label="Restart" title="Restart">
               <RotateCcwIcon />
             </Button>
           )}
-          {!running && (
-            <Button variant="ghost" size="icon-sm" disabled={busy} onClick={run(onRemove)} aria-label="Remove" title="Remove">
-              <Trash2Icon />
+          {failed(p) && (
+            <Button variant="ghost" size="icon-sm" disabled={busy} onClick={run(onDismiss)} aria-label="Dismiss" title="Dismiss">
+              <XIcon />
             </Button>
           )}
         </div>

@@ -2,15 +2,16 @@ import { SquareTerminalIcon } from "lucide-react";
 import { memo, useContext } from "react";
 import ReactMarkdown, { type Components, type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { OpenLinkContext, RunInTerminalContext } from "@/components/agent/markdown-context";
+import { OpenFileContext, OpenLinkContext, RunInTerminalContext } from "@/components/agent/markdown-context";
 import { cn } from "@/lib/utils";
 
-export { OpenLinkContext, RunInTerminalContext };
+export { OpenFileContext, OpenLinkContext, RunInTerminalContext };
 
 const REMARK_PLUGINS = [remarkGfm];
 
 function Link({ href, children }: { href?: string; children: React.ReactNode }) {
   const open = useContext(OpenLinkContext);
+  const openFile = useContext(OpenFileContext);
   return (
     <a
       href={href}
@@ -18,6 +19,12 @@ function Link({ href, children }: { href?: string; children: React.ReactNode }) 
       rel="noreferrer noopener"
       className="text-primary underline-offset-2 hover:underline"
       onClick={(e) => {
+        // A file on the device shows over the app; as a link it would open
+        // the app's own page at that path, in a window of its own.
+        if (openFile && href && e.button === 0 && openFile.openHref(href)) {
+          e.preventDefault();
+          return;
+        }
         // A modified or middle click still opens a browser tab, as links do.
         if (!open || !href || !/^https?:/i.test(href) || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {
           return;

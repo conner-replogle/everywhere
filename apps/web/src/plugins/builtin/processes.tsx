@@ -43,6 +43,7 @@ function ProcessesPane({ ctx }: { ctx: PaneContext }) {
         onOpenUrl={ctx.openUrl}
         show={show}
         views={slotViews(ctx.plugins, "process.view")}
+        onClose={() => ctx.close({ byItself: true })}
       />
     </Suspense>
   );
@@ -112,10 +113,11 @@ export const processes = definePlugin({
     ],
   },
   on: {
-    // Show processes as a tab when claude starts one, but not right after the user closed it.
+    // Show processes as a tab when claude starts one, but not right after the
+    // user closed it. Opened this way, it closes when they've all finished.
     "agent.toolUses": ({ uses }, ctx) => {
       if (!ctx.canTab || ctx.closedRecently("processes", 120_000)) return;
-      if (uses.some((u) => u.recent && u.name === PROCESS_START_TOOL)) void ctx.openTab("processes", { focus: false });
+      if (uses.some((u) => u.recent && u.name === PROCESS_START_TOOL)) void ctx.openTab("processes", { focus: false, state: JSON.stringify({ auto: true }) });
     },
   },
 });

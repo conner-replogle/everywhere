@@ -127,8 +127,12 @@ export interface PaneContext extends ThreadContext {
   plugins: readonly WebPlugin[];
   /** Reports something for the header's status (see TabKindDef.status). */
   report(value: unknown): void;
-  /** Closes the pane's tab (as its close button does). */
-  close(): void;
+  /**
+   * Closes the pane's tab (as its close button does). byItself: the tab
+   * closes on its own (nothing left to show), so it doesn't count as the
+   * user closing it and may open again.
+   */
+  close(opts?: { byItself?: boolean }): void;
 }
 
 export type SlotName = "composer.above";

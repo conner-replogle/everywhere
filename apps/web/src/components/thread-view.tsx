@@ -43,6 +43,7 @@ import { loadLayout, saveLayout } from "@/lib/thread-layout";
 import { desktop } from "@/lib/desktop";
 import { openWebTab } from "@/lib/web-tabs";
 import { cn, errorMessage } from "@/lib/utils";
+import { FilePreviewProvider } from "@/components/files/file-preview";
 import { createThreadBus } from "@/plugins/bus";
 import { useExternalPlugins } from "@/plugins/external";
 import { agentViewKinds, isAgentKind } from "@/plugins/builtin/agent";
@@ -330,13 +331,14 @@ export function ThreadView({
     show((panes[i + 1] ?? panes[i - 1] ?? thread!).id);
   };
 
-  const closeTab = async (t: Pane) => {
+  /** Closes a tab; by itself means the tab closed on its own, not the user (it may open again). */
+  const closeTab = async (t: Pane, byItself = false) => {
     if (isLocal(t)) {
       leave(t);
       localOwner(t)?.localTabs?.close(deviceId, threadId, t.id);
       return;
     }
-    closedAt.current[t.kind] = Date.now();
+    if (!byItself) closedAt.current[t.kind] = Date.now();
     leave(t);
     await peer.call("tabs.close", { id: t.id });
     tabs.refetch();
@@ -443,7 +445,8 @@ export function ThreadView({
         return fn ? <Fragment key={pl.id}>{fn(paneContext(p))}</Fragment> : null;
       }),
     report: (value) => setReports((r) => (r[p.id] === value ? r : { ...r, [p.id]: value })),
-    close: () => requestClose(p),
+    close: (o) =>
+      o?.byItself ? void closeTab(p, true).catch((e: unknown) => setError(errorMessage(e))) : requestClose(p),
     plugins,
   });
 
@@ -651,6 +654,7 @@ export function ThreadView({
           </div>
         </div>
       )}
+      <FilePreviewProvider peer={peer} cwd={ctx?.cwd} home={info.data?.home}>
       <OpenLinkContext.Provider value={thread && !archived && desktop ? openLinkFn : null}>
       <RunInTerminalContext.Provider value={runInTerminal}>
       {/* Panes wait for the thread list, so a claude thread never flashes a terminal. */}
@@ -683,6 +687,7 @@ export function ThreadView({
       />
       </RunInTerminalContext.Provider>
       </OpenLinkContext.Provider>
+      </FilePreviewProvider>
       <RenameDialog
         open={!!renaming}
         onOpenChange={(o) => !o && setRenaming(null)}

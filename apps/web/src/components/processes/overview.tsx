@@ -3,15 +3,13 @@ import { GlobeIcon } from "lucide-react";
 import type { DevicePeer } from "@/lib/peer";
 import { cn } from "@/lib/utils";
 import { failed, formatDuration, formatNumber, isRunning, StatusMark, statusLabel, useNow } from "./progress";
-import { useProcesses } from "./use-processes";
+import { useProcesses, useShownProcesses } from "./use-processes";
 
-/** Finished processes stay in the overview this long. */
-const RECENT_MS = 10 * 60_000;
 const MAX_ROWS = 3;
 
 /**
  * The thread's processes at a glance, for the claude tab: what's running and
- * what just finished, one line each. A row opens the process in the
+ * what failed, one line each (see useShownProcesses). A row opens the process in the
  * processes tab; a running one's web UI link opens as a web tab.
  */
 export function ProcessesOverview({
@@ -29,11 +27,9 @@ export function ProcessesOverview({
   onOpenUrl?: (url: string) => void;
 }) {
   const list = useProcesses(peer, threadId);
-  const all = list.data ?? [];
+  const all = useShownProcesses(list.data ?? []);
   const now = useNow(all.some(isRunning));
-  const shown = all
-    .filter((p) => isRunning(p) || (p.endedAt !== undefined && now - p.endedAt < RECENT_MS))
-    .sort((a, b) => Number(isRunning(b)) - Number(isRunning(a)) || b.startedAt - a.startedAt);
+  const shown = [...all].sort((a, b) => Number(isRunning(b)) - Number(isRunning(a)) || b.startedAt - a.startedAt);
   if (shown.length === 0) return null;
   const more = shown.length - MAX_ROWS;
   return (

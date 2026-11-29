@@ -3,6 +3,7 @@
 
 import { Hono } from "hono";
 import { serveDashboardFrame } from "../dashboard";
+import { serveFileFrame } from "../file-frame";
 import { github as githubRoutes } from "../routes/github";
 import { prompt } from "../routes/prompt";
 import { speech } from "../routes/speech";
@@ -18,6 +19,8 @@ import type { WorkerPlugin } from "./types";
 
 const dashboardFrame = new Hono<App>();
 dashboardFrame.get("/", serveDashboardFrame);
+const fileFrame = new Hono<App>();
+fileFrame.get("/", serveFileFrame);
 
 export const WORKER_PLUGINS: readonly WorkerPlugin[] = [
   claude,
@@ -41,4 +44,6 @@ export const WORKER_PLUGINS: readonly WorkerPlugin[] = [
   },
   // The sandboxed frame dashboards (and external plugins' web parts) run in.
   { id: "dashboards", routes: [{ path: "/dashboard", app: dashboardFrame }] },
+  // The sandboxed frame an HTML file from a device is previewed in.
+  { id: "file-preview", routes: [{ path: "/file-frame", app: fileFrame }] },
 ];

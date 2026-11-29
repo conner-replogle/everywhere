@@ -1,9 +1,12 @@
 import type { AgentAttachment } from "@everywhere/protocol";
-import { DownloadIcon, FileIcon, LoaderCircleIcon, PaperclipIcon, PlayIcon, RotateCwIcon } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { DownloadIcon, EyeIcon, FileIcon, LoaderCircleIcon, PaperclipIcon, PlayIcon, RotateCwIcon } from "lucide-react";
+import { useCallback, useContext, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { DevicePeer } from "@/lib/peer";
 import { cn, errorMessage } from "@/lib/utils";
+import { canPreview } from "@/lib/file-links";
+import { ImageViewer } from "./image-viewer";
+import { OpenFileContext } from "./markdown-context";
 
 /** Images up to this size load on their own; bigger ones wait for a click, like videos. */
 const AUTO_IMAGE_BYTES = 15 << 20;
@@ -97,17 +100,27 @@ export function SharedFiles({
 
 function SharedImage({ file: a, peer, compact }: { file: AgentAttachment; peer?: DevicePeer; compact?: boolean }) {
   const [load, start] = useFile(peer, a, a.size <= AUTO_IMAGE_BYTES);
+  const [viewing, setViewing] = useState(false);
   if (load.state !== "ready") return <Placeholder file={a} load={load} onLoad={start} verb="Show" />;
   return (
-    <a
-      href={load.url}
-      target="_blank"
-      rel="noreferrer"
-      title={`${a.name} · ${formatBytes(a.size)} — open full size`}
-      className="block overflow-hidden rounded-md border bg-muted/30"
-    >
-      <img src={load.url} alt={a.name} className={cn("max-w-full object-contain", compact ? "max-h-48" : "max-h-96")} />
-    </a>
+    <>
+      <button
+        type="button"
+        onClick={() => setViewing(true)}
+        title={`${a.name} · ${formatBytes(a.size)} — click to enlarge`}
+        className="block cursor-zoom-in overflow-hidden rounded-md border bg-muted/30"
+      >
+        <img src={load.url} alt={a.name} className={cn("max-w-full object-contain", compact ? "max-h-48" : "max-h-96")} />
+      </button>
+      <ImageViewer
+        open={viewing}
+        onOpenChange={setViewing}
+        url={load.url}
+        name={a.name}
+        detail={a.size ? `${formatBytes(a.size)} · scroll or pinch to zoom, drag to pan` : undefined}
+        onDownload={() => save(load.url, a.name)}
+      />
+    </>
   );
 }
 
@@ -126,6 +139,9 @@ function SharedFile({ file: a, peer }: { file: AgentAttachment; peer?: DevicePee
   const [load, start] = useFile(peer, a, false);
   // A download once fetched; the click that fetched it saves it too.
   const [want, setWant] = useState(false);
+  // HTML, PDFs, text and the like open over the app; the rest only download.
+  const openFile = useContext(OpenFileContext);
+  const open = openFile && peer && a.path && canPreview(a.name) ? () => openFile.openPath(a.path!) : undefined;
   useEffect(() => {
     if (want && load.state === "ready") {
       save(load.url, a.name);
@@ -136,13 +152,24 @@ function SharedFile({ file: a, peer }: { file: AgentAttachment; peer?: DevicePee
     <div className="flex h-12 max-w-80 min-w-56 items-center gap-2.5 rounded-md border px-2.5">
       <FileIcon className="size-5 shrink-0 text-muted-foreground" />
       <div className="grid min-w-0 flex-1">
-        <span className="truncate text-[13px]" title={a.name}>
-          {a.name}
-        </span>
+        {open ? (
+          <button type="button" onClick={open} className="truncate text-left text-[13px] hover:underline" title={`Open ${a.name}`}>
+            {a.name}
+          </button>
+        ) : (
+          <span className="truncate text-[13px]" title={a.name}>
+            {a.name}
+          </span>
+        )}
         <span className={cn("truncate text-[11px]", load.state === "error" ? "text-destructive" : "text-muted-foreground")}>
           {load.state === "error" ? load.message : `${formatBytes(a.size)} · ${a.mediaType}`}
         </span>
       </div>
+      {open && (
+        <Button variant="ghost" size="icon-sm" aria-label={`Open ${a.name}`} title="Open" onClick={open}>
+          <EyeIcon />
+        </Button>
+      )}
       <Button
         variant="ghost"
         size="icon-sm"

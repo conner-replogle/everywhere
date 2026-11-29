@@ -32,8 +32,9 @@ const (
 	// The log is trimmed to its last logKeep bytes once it reaches logMax.
 	logMax  = 64 << 20
 	logKeep = 16 << 20
-	// A thread keeps this many finished processes.
-	keepFinished = 30
+	// A thread keeps this many finished processes, out of sight: for Claude to
+	// read the output of a build or test run after it ends.
+	keepFinished = 10
 	// How often processes.changed may go out per thread.
 	changeEvery = 250 * time.Millisecond
 	// A process's terminal keeps this size whoever watches: resizing it to a

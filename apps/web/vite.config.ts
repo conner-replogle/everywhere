@@ -45,6 +45,7 @@ export default defineConfig({
     proxy: {
       "/api": { target: worker, ws: true, changeOrigin: false },
       "/i": { target: worker },
+      "/file-frame": { target: worker },
       "/mcp": { target: worker },
       "/oauth": { target: worker },
       "/.well-known": { target: worker },
