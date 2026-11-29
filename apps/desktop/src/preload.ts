@@ -24,6 +24,13 @@ const bridge: DesktopBridge = {
     closed: (id, error) => ipcRenderer.send("ew:tunnel-closed", id, error),
     pause: (id, paused) => ipcRenderer.send("ew:tunnel-pause", id, paused),
   },
+  onOpen(fn) {
+    const listener = (_e: Electron.IpcRendererEvent, path: string) => fn(path);
+    ipcRenderer.on("ew:open", listener);
+    // From now on a page to open comes here, not as a reload.
+    ipcRenderer.send("ew:open-ready");
+    return () => void ipcRenderer.off("ew:open", listener);
+  },
   openExternal(url) {
     ipcRenderer.send("ew:open-external", url);
   },

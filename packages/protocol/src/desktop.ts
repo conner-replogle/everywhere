@@ -67,6 +67,12 @@ export interface DesktopBridge {
    * Missing in apps from before it.
    */
   emulate?(webContentsId: number, mobile: { width: number; height: number } | null): Promise<string | null>;
+  /**
+   * Subscribes to pages the app is asked to open (a launch with --open=,
+   * from a keybinding or launcher, while it's running); returns the
+   * unsubscribe. Missing in apps from before it.
+   */
+  onOpen?(fn: (path: string) => void): () => void;
   /** The app's own updates. Missing in apps from before it. */
   update?: {
     state(): Promise<DesktopUpdateState>;

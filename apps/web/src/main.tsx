@@ -21,6 +21,9 @@ const router = createRouter({
   scrollRestoration: true,
 });
 
+// The desktop app, launched again with a page to open (a keybinding): go there.
+desktop?.onOpen?.((path) => void router.history.push(path));
+
 declare module "@tanstack/react-router" {
   interface Register {
     router: typeof router;

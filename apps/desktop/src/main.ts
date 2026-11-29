@@ -9,6 +9,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { app, BrowserWindow, ipcMain, Menu, type MenuItemConstructorOptions, shell, type WebContents } from "electron";
 import { type DesktopTunnelMsg, type DesktopWebEvent, WEBVIEW_DEVICE_PREF } from "@everywhere/protocol";
+import { openPath } from "./open-arg";
 import { LoopbackProxy, Tunnels } from "./proxy";
 import { checkNow, installNow, startUpdates, type UpdateState, updateState } from "./updater";
 import { emulateDevice, favicon, isWebUrl, setUpWebPage, setUpWebSession, WEB_PARTITION } from "./web-tabs";
@@ -17,6 +18,8 @@ const DEFAULT_URL = "https://ai.replogle.dev";
 const argUrl = process.argv.find((a) => a.startsWith("--url="))?.slice("--url=".length);
 const APP_URL = argUrl || process.env.EVERYWHERE_URL || DEFAULT_URL;
 const APP_ORIGIN = new URL(APP_URL).origin;
+/** Whether the window's page takes pages to open (see onOpen); a new page doesn't until it says so. */
+let openReady = false;
 
 app.setName("Everywhere");
 
@@ -76,7 +79,8 @@ function offlinePage(reason: string): string {
 <p style="opacity:.6">${esc(reason)}</p><p><a href="${esc(APP_URL)}">Try again</a></p></div>`)}`;
 }
 
-function createWindow() {
+/** Opens the window, on the app page at page if one's given. */
+function createWindow(page?: string | null) {
   const p = loadPlacement();
   const w = new BrowserWindow({
     ...p,
@@ -128,14 +132,25 @@ function createWindow() {
     return { action: "deny" };
   });
   // The app relays tunnels: a reload or crash ends them (pages reconnect as they do).
-  wc.on("did-start-navigation", (d) => d.isMainFrame && !d.isSameDocument && tunnels.closeAll());
+  wc.on("did-start-navigation", (d) => {
+    if (!d.isMainFrame || d.isSameDocument) return;
+    tunnels.closeAll();
+    openReady = false;
+  });
   wc.on("render-process-gone", () => tunnels.closeAll());
   wc.on("did-fail-load", (_e, code, desc, url, isMainFrame) => {
     // -3: aborted (a navigation replaced it)
     if (isMainFrame && code !== -3 && isApp(url)) void wc.loadURL(offlinePage(desc));
   });
 
-  void w.loadURL(APP_URL);
+  void w.loadURL(page ? new URL(page, APP_ORIGIN).href : APP_URL);
+}
+
+/** Shows an app page in the window: in the running app if it listens, else by loading it. */
+function openPage(page: string) {
+  if (!win) return createWindow(page);
+  if (openReady) win.webContents.send("ew:open", page);
+  else void win.loadURL(new URL(page, APP_ORIGIN).href);
 }
 
 // --- devices' localhost ---------------------------------------------------------
@@ -233,10 +248,14 @@ function setMenu() {
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on("second-instance", () => {
-    if (!win) return createWindow();
+  // Launched again (a keybinding, the launcher): show the window, and the page it asks for.
+  app.on("second-instance", (_e, argv) => {
+    const page = openPath(argv, APP_ORIGIN);
+    if (!win) return createWindow(page);
     if (win.isMinimized()) win.restore();
+    win.show();
     win.focus();
+    if (page) openPage(page);
   });
 
   app.on("web-contents-created", (_e, wc) => {
@@ -261,6 +280,9 @@ if (!app.requestSingleInstanceLock()) {
   );
   ipcMain.handle("ew:favicon", (e, url: unknown) => (fromApp(e) && typeof url === "string" ? favicon(url) : null));
   ipcMain.handle("ew:update-state", (e) => (fromApp(e) ? updateState() : null));
+  ipcMain.on("ew:open-ready", (e) => {
+    if (fromApp(e) && e.sender === win?.webContents) openReady = true;
+  });
   ipcMain.on("ew:devtools", (e) => fromApp(e) && win?.webContents.toggleDevTools());
   ipcMain.on("ew:update-check", (e) => fromApp(e) && checkNow());
   ipcMain.on("ew:update-install", (e) => fromApp(e) && installNow());
@@ -275,7 +297,7 @@ if (!app.requestSingleInstanceLock()) {
       loaded: (host, port, deviceId) => recentLoopback.set(`${host}:${port}`, deviceId),
     });
     setMenu();
-    createWindow();
+    createWindow(openPath(process.argv, APP_ORIGIN));
     // Progress is only shown at whole tens, so the menu isn't rebuilt per chunk.
     let shown = "";
     startUpdates((u) => {
