@@ -52,12 +52,13 @@ type Agent struct {
 	// are missing).
 	MCPOverHTTP bool
 	// AcceptAll is the agent's own mode that everywhere's AcceptAllMode runs
-	// it in, where the agent has no auto mode of its own; "" offers none.
+	// it in, offered beside any auto of its own; "" offers none.
 	AcceptAll string
 }
 
-// AcceptAllMode is everywhere's mode for an agent without an auto mode (as
-// Antigravity is where it can't sandbox commands): the agent runs in its
+// AcceptAllMode is everywhere's mode for an agent whose auto can't be relied
+// on (Antigravity's is missing where it can't sandbox commands, and off for
+// accounts Google hasn't rolled it out to, though listed): the agent runs in its
 // Agent.AcceptAll mode, and everywhere approves each of its permission
 // requests, edits and commands alike, without asking.
 const AcceptAllMode = "everywhere-accept-all"
@@ -82,7 +83,8 @@ var Agents = []Agent{
 		// Google's sign-in, whose page (antigravity.google/oauth-callback)
 		// shows the code to paste back.
 		Login: []string{"agy", "acp", "--login"}, LoginPrompt: "and press Enter:",
-		// Its Auto needs its terminal sandbox, which Windows hasn't.
+		// Its Auto needs its terminal sandbox, which Windows hasn't, and is
+		// off for accounts Google hasn't rolled it out to, though listed.
 		AcceptAll:      "accept-edits",
 		MCPOverHTTP:    true,
 		BackgroundWork: true,

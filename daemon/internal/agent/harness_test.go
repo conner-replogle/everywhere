@@ -432,8 +432,8 @@ func TestHarnessModesNamedLikeClaudes(t *testing.T) {
 
 // Where an agent has no auto mode, everywhere's Accept all stands in for it:
 // the agent runs in its own mode for that, and its requests are approved
-// without asking, before and after it starts again. With an auto, there's
-// none.
+// without asking, before and after it starts again. With an auto, it's
+// offered beside it.
 func TestHarnessAcceptAll(t *testing.T) {
 	exe, err := os.Executable()
 	if err != nil {
@@ -502,7 +502,7 @@ func TestHarnessAcceptAll(t *testing.T) {
 		t.Fatalf("started again in %q", s.PermissionMode)
 	}
 
-	// An agent with an auto of its own has no Accept all.
+	// An agent with an auto of its own offers Accept all beside it.
 	m.Kill(th.ID)
 	t.Setenv(acptest.NoAutoEnv, "")
 	if err := st.SetAgentPermissionMode(th.ID, ""); err != nil {
@@ -514,7 +514,7 @@ func TestHarnessAcceptAll(t *testing.T) {
 	}
 	m.Handle(th.ID, c3, protocol.AgentClientMsg{T: "send", Text: "please write d.txt now"})
 	eventually(t, "a request with auto offered", func() bool { return len(c3.state().Pending) == 1 })
-	if s := c3.state(); offers(s, harness.AcceptAllMode) || !offers(s, "auto") {
+	if s := c3.state(); !offers(s, harness.AcceptAllMode) || !offers(s, "auto") {
 		t.Fatalf("modes with auto: %+v", s.Modes)
 	}
 }

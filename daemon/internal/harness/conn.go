@@ -54,7 +54,7 @@ type Conn struct {
 	pending       map[string]*permission
 	modelConfig   string
 	modeConfig    string
-	// offersAcceptAll: AcceptAllMode is one of its modes (it has no auto);
+	// offersAcceptAll: AcceptAllMode is one of its modes (Agent.AcceptAll);
 	// acceptAll: it's the mode, so permission requests are approved here.
 	offersAcceptAll bool
 	acceptAll       bool
@@ -457,18 +457,21 @@ func (c *Conn) setConfig(ctx context.Context, id, value string) error {
 }
 
 // withAcceptAllLocked adds everywhere's AcceptAllMode to an agent's modes
-// when it offers one (Agent.AcceptAll) and they have no auto of its own.
+// when it offers one (Agent.AcceptAll), beside its own auto if it lists one:
+// an auto listed can still be off for the account (Antigravity's is, until
+// Google rolls it out to it, and then asks as its default does).
 func (c *Conn) withAcceptAllLocked(values []map[string]string, known map[string]bool) []map[string]string {
-	c.offersAcceptAll = c.agent.AcceptAll != "" && !known["auto"]
+	c.offersAcceptAll = c.agent.AcceptAll != ""
 	if !c.offersAcceptAll {
 		c.acceptAll = false
 		return values
 	}
 	known[AcceptAllMode] = true
-	return append(values, map[string]string{
-		"value": AcceptAllMode, "label": "Accept all",
-		"description": "Approve every edit and command without asking, with no sandbox. " + c.agent.Title + "'s Auto isn't available here.",
-	})
+	desc := "Approve every edit and command without asking, with no sandbox."
+	if !known["auto"] {
+		desc += " " + c.agent.Title + "'s Auto isn't available here."
+	}
+	return append(values, map[string]string{"value": AcceptAllMode, "label": "Accept all", "description": desc})
 }
 
 // reportedModeLocked is the mode the agent says it's in, or AcceptAllMode
