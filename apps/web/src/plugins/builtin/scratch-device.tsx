@@ -38,7 +38,12 @@ export function ScratchDevice({ entry }: DeviceProps) {
           </p>
         </div>
         <ScratchComposer entries={[entry]} deviceId={deviceId} autoFocus />
-        <Abilities os={info.data?.os} desktop={desktop.data} hasDesktopFeature={features.includes("desktop")} />
+        <Abilities
+          os={info.data?.os}
+          desktop={desktop.data}
+          hasDesktopFeature={features.includes("desktop")}
+          sudo={features.includes("sudo")}
+        />
       </section>
 
       <section className="grid grid-cols-[minmax(0,1fr)] gap-2" aria-labelledby="scratch-threads-heading">
@@ -99,10 +104,13 @@ function Abilities({
   os,
   desktop,
   hasDesktopFeature,
+  sudo,
 }: {
   os: string | undefined;
   desktop: { enabled: boolean; available: boolean; reason?: string } | undefined;
   hasDesktopFeature: boolean;
+  /** Claude's sudo asks you in the app. */
+  sudo: boolean;
 }) {
   const screen = !hasDesktopFeature
     ? "can't see the screen on this OS"
@@ -119,8 +127,10 @@ function Abilities({
     <div className="flex items-start gap-2 rounded-md bg-secondary/50 px-3 py-2 text-xs text-muted-foreground">
       <ShieldIcon className="mt-0.5 size-3.5 shrink-0" />
       <p>
-        Claude starts in <span className="text-foreground">Auto</span>, runs commands as your user and has no root: when
-        something needs sudo, it shows the command for you to run in a terminal.
+        Claude starts in <span className="text-foreground">Auto</span> and runs commands as your user.{" "}
+        {sudo
+          ? "When something needs root, it runs sudo and you approve the command here with your password."
+          : "It has no root: when something needs sudo, it shows the command for you to run in a terminal."}
         {screen && <> It {screen}.</>}
       </p>
     </div>

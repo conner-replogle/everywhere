@@ -1,5 +1,5 @@
 import type { AgentClientMsg, AgentRequest } from "@everywhere/protocol";
-import { CheckIcon, ChevronDownIcon, ChevronUpIcon, MessageCircleQuestionIcon, ShieldCheckIcon } from "lucide-react";
+import { CheckIcon, ChevronDownIcon, ChevronUpIcon, KeyRoundIcon, MessageCircleQuestionIcon, ShieldCheckIcon } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -26,6 +26,8 @@ export function PendingRequest({
       return <QuestionCard request={request} respond={respond} />;
     case "plan":
       return <PlanCard request={request} respond={respond} />;
+    case "sudo":
+      return <SudoCard request={request} respond={respond} agent={agent} />;
     default:
       return <ToolCard request={request} cwd={cwd} respond={respond} agent={agent} />;
   }
@@ -324,6 +326,66 @@ function PlanCard({ request, respond }: { request: AgentRequest; respond: Respon
           Approve
         </Button>
         <DenyBox label="Keep planning" placeholder="What should change?" onDeny={(m) => decide("deny", m)} />
+      </div>
+    </Card>
+  );
+}
+
+/** "[sudo] password for conner: " as a placeholder: "Password for conner". */
+function sudoPlaceholder(prompt: unknown): string {
+  const p = typeof prompt === "string" ? prompt.replace(/^\[sudo\]\s*/, "").replace(/[:\s]+$/, "") : "";
+  return p ? p.charAt(0).toUpperCase() + p.slice(1) : "Password";
+}
+
+/**
+ * The agent's sudo wants the user's password. It goes to that sudo on the
+ * device and nowhere else: the agent sees only whether the command ran.
+ */
+function SudoCard({ request, respond, agent }: { request: AgentRequest; respond: Respond; agent?: string }) {
+  const input = asInput(request.input);
+  const command = String(input.command ?? "sudo");
+  const [password, setPassword] = useState("");
+  const [sent, setSent] = useState(false);
+  const who = agent ?? "Claude";
+  return (
+    <Card icon={<KeyRoundIcon className="size-3.5 shrink-0" />} title={`${who} wants to run a command as root`}>
+      <pre className="max-h-48 overflow-auto rounded-md border bg-terminal px-3 py-2 font-mono text-xs whitespace-pre-wrap">
+        # {command}
+      </pre>
+      {input.retry === true && <p className="text-xs text-destructive">That password didn't work. Try again.</p>}
+      <form
+        className="flex min-w-0 flex-wrap items-center gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!password || sent) return;
+          setSent(true);
+          respond({ t: "respond", requestId: request.id, decision: "allow", secret: password });
+          setPassword("");
+        }}
+      >
+        <input
+          type="password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          placeholder={sudoPlaceholder(input.prompt)}
+          aria-label="Password for sudo"
+          autoComplete="off"
+          autoFocus
+          className="h-7 min-w-0 flex-1 basis-40 rounded-md border border-input bg-transparent px-2 text-xs outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+        />
+        <Button type="submit" size="sm" disabled={!password || sent}>
+          Run as root
+        </Button>
+      </form>
+      <p className="text-xs text-muted-foreground">
+        Your password goes to sudo on this device only. {who} never sees it.
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <DenyBox
+          label="Deny"
+          placeholder={`Tell ${who} why or what to do instead (optional)`}
+          onDeny={(m) => respond({ t: "respond", requestId: request.id, decision: "deny", message: m })}
+        />
       </div>
     </Card>
   );

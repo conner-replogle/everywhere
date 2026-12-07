@@ -99,6 +99,7 @@ type session struct {
 	state          protocol.AgentState
 	streamBufs     map[string]*strings.Builder
 	pending        map[string]*claude.PermissionRequest
+	asks           map[string]*pendingAsk // plugins' questions waiting for the user (ask.go)
 	turnActive     bool
 	interrupted    bool // the user stopped the current turn
 	// doneAfterTurn: the agent called thread_done; the thread is done if
@@ -144,6 +145,7 @@ func newSession(m *Manager, threadID string, a store.AgentThread) *session {
 		exited:   make(chan struct{}),
 		clients:  map[Client]bool{},
 		pending:  map[string]*claude.PermissionRequest{},
+		asks:     map[string]*pendingAsk{},
 		state: protocol.AgentState{
 			Status:         statusStopped,
 			SessionID:      a.SessionID,
@@ -505,12 +507,12 @@ func (s *session) ensureProc() error {
 	if s.agent != nil {
 		return s.startAgent(ctx, a, dir, fail)
 	}
-	var extra []string
+	var extra Launch
 	if s.m.ThreadArgs != nil {
 		// Without them claude still works, just without the daemon's tools.
 		if extra, s.releaseArgs, err = s.m.ThreadArgs(s.threadID, a.ProjectID); err != nil {
 			slog.Warn("preparing claude's extra flags", "thread", s.threadID, "err", err)
-			extra, s.releaseArgs = nil, nil
+			extra, s.releaseArgs = Launch{}, nil
 		}
 	}
 	p, err := s.m.start(ctx, claude.Options{
@@ -526,7 +528,8 @@ func (s *session) ensureProc() error {
 		Settings:          sessionSettings(a.Effort, a.Thinking),
 		// Predicted next prompts, shown as a hint in the composer.
 		PromptSuggestions: true,
-		Args:              extra,
+		Args:              extra.Args,
+		Env:               extra.Env, // over the login environment (threadEnv)
 	})
 	if err != nil {
 		s.release()
@@ -846,6 +849,9 @@ func (s *session) stopProc() {
 }
 
 func (s *session) respond(msg protocol.AgentClientMsg) error {
+	if s.asks[msg.RequestID] != nil {
+		return s.respondAsk(msg.RequestID, msg)
+	}
 	req := s.pending[msg.RequestID]
 	if req == nil {
 		return fmt.Errorf("that request is no longer waiting for an answer")
@@ -1422,6 +1428,7 @@ func (s *session) onExit() {
 	err := s.proc.Err()
 	s.proc, s.procMsgs = nil, nil
 	s.release()
+	s.withdrawAsks()
 	expected := s.stopping || s.interrupted
 	if s.turnActive {
 		ev := protocol.AgentEvent{Type: "turn", Status: "interrupted"}
@@ -1660,7 +1667,7 @@ func (s *session) stateMsg() protocol.AgentStateMsg {
 func (s *session) changed() {
 	if s.proc != nil && s.state.Status != statusStarting {
 		switch {
-		case len(s.pending) > 0:
+		case len(s.pending) > 0 || len(s.asks) > 0:
 			s.state.Status = statusWaiting
 		case s.turnActive:
 			s.state.Status = statusWorking
@@ -1857,20 +1864,21 @@ func contextFull(reason, text string) bool {
 
 // startAgent starts another agent's session for the thread, in dir.
 func (s *session) startAgent(ctx context.Context, a store.AgentThread, dir string, fail func(error) error) error {
-	var servers []harness.MCPServer
+	var extra Launch
 	if s.m.ThreadMCP != nil {
 		var err error
 		// Without them the agent still works, just without the daemon's tools.
-		if servers, s.releaseArgs, err = s.m.ThreadMCP(s.threadID, a.ProjectID); err != nil {
+		if extra, s.releaseArgs, err = s.m.ThreadMCP(s.threadID, a.ProjectID); err != nil {
 			slog.Warn("preparing the agent's MCP servers", "thread", s.threadID, "err", err)
-			servers, s.releaseArgs = nil, nil
+			extra, s.releaseArgs = Launch{}, nil
 		}
 	}
 	// What was chosen; the state may show the agent's defaults. One the
 	// agent doesn't have is left out when it starts (harness.Start).
 	mode := a.PermissionMode
 	p, err := s.m.startAgent(ctx, harness.StartOptions{
-		Agent: *s.agent, Dir: dir, Resume: a.SessionID, Model: a.Model, Mode: mode, MCP: servers,
+		Agent: *s.agent, Dir: dir, Resume: a.SessionID, Model: a.Model, Mode: mode, MCP: extra.MCP,
+		Env: extra.Env, // over the daemon's environment (threadEnv)
 	})
 	if err != nil {
 		s.release()

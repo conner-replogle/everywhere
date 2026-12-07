@@ -28,6 +28,7 @@ import (
 	"github.com/conner-replogle/everywhere/daemon/internal/peer"
 	"github.com/conner-replogle/everywhere/daemon/internal/plugin/external"
 	"github.com/conner-replogle/everywhere/daemon/internal/plugins/builtin"
+	"github.com/conner-replogle/everywhere/daemon/internal/plugins/sudo"
 	"github.com/conner-replogle/everywhere/daemon/internal/protocol"
 	"github.com/conner-replogle/everywhere/daemon/internal/service"
 	"github.com/conner-replogle/everywhere/daemon/internal/store"
@@ -91,6 +92,9 @@ func main() {
 		err = pluginCmd(args)
 	case "uninstall":
 		err = uninstall(args)
+	case "askpass":
+		// SUDO_ASKPASS for agents' sudo (package sudo); not for people.
+		os.Exit(sudo.Helper(args))
 	case "version", "--version", "-v":
 		fmt.Println(version.Version)
 	case "help", "--help", "-h":

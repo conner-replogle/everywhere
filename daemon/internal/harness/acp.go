@@ -14,7 +14,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"os"
 	"os/exec"
 	"strings"
 	"sync"
@@ -61,13 +60,14 @@ type acpConn struct {
 	err       error
 }
 
-// startACP runs command in dir and reads its messages until it exits.
+// startACP runs command in dir, with env (nil: the daemon's), and reads its
+// messages until it exits.
 // Handlers run on the reading goroutine, in order; onRequest may block
 // (a permission prompt waits for the user) without holding up replies.
 func startACP(command []string, dir string, env []string, onNotify func(string, json.RawMessage), onRequest func(string, json.RawMessage) (any, error)) (*acpConn, error) {
 	cmd := exec.Command(command[0], command[1:]...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), env...)
+	cmd.Env = env
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err

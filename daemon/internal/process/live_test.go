@@ -65,19 +65,19 @@ func TestLive(t *testing.T) {
 	srv := mcp.NewServer("everywhere", "test", process.Tools(procs))
 	defer srv.Close()
 	mcpDir := t.TempDir()
-	agents.ThreadArgs = func(threadID, _ string) ([]string, func(), error) {
+	agents.ThreadArgs = func(threadID, _ string) (agent.Launch, func(), error) {
 		endpoint, token, release, err := srv.Grant(mcp.Caller{ThreadID: threadID, Browser: threadID})
 		if err != nil {
-			return nil, nil, err
+			return agent.Launch{}, nil, err
 		}
 		cfg, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{"everywhere": map[string]any{
 			"type": "http", "url": endpoint, "headers": map[string]string{"Authorization": "Bearer " + token},
 		}}})
 		path := filepath.Join(mcpDir, threadID+".json")
 		if err := os.WriteFile(path, cfg, 0o600); err != nil {
-			return nil, nil, err
+			return agent.Launch{}, nil, err
 		}
-		return []string{"--mcp-config", path, "--setting-sources=project"}, release, nil
+		return agent.Launch{Args: []string{"--mcp-config", path, "--setting-sources=project"}}, release, nil
 	}
 
 	c := &client{}

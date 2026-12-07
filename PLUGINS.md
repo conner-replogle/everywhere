@@ -191,11 +191,16 @@ type AgentContribution struct {
 	SystemPrompt string            // appended; e.g. Scratch's "you're on a machine",
 	                               // the desktop's "you can see the screen"
 	AllowedTools []string
-	Env          map[string]string
+	Env          map[string]string // set in the process's environment
+	Path         []string          // put first on its PATH
 	AddDirs      []string          // e.g. attachments
 	MCPServers   map[string]any    // other MCP servers for this claude
+	Release      func()            // once the process ends: revoke a token
 }
 ```
+
+Env, Path and Release apply to other agents' processes (ACP) too; the rest
+is claude's.
 
 ### Bus
 
@@ -225,6 +230,10 @@ type AgentService interface {
 	Notify(threadID string, n AgentNotice)
 	ReadLog(threadID string, afterSeq int64) ([]Event, error)
 	Append(threadID string, ev Event) error  // a `files` or `process` timeline event
+	// Put a question to the thread's user while its agent runs: a pending
+	// request of the plugin's own kind, answered allow (with a secret, if
+	// it needs one: never logged) or deny.
+	Ask(ctx context.Context, threadID string, a AgentAsk) (AgentAnswer, error)
 }
 ```
 
@@ -271,7 +280,7 @@ Contribution points, each from something the app hard-codes today:
 | `tabs` | `TabKind`, `KIND_ICON`, `KIND_LABEL`, `renderPane`'s switch, `single = kind === "browser" \|\| kind === "processes"`, `inputCapture` |
 | `threadKinds` | `ThreadKind = "terminal" \| "claude"`; a thread of a kind nobody provides shows "needs the X plugin" |
 | `threadHeader` | the git chip, Scratch's "Make this a project…" / "Continue in…" |
-| `sidebar` | running-process counts, the Scratch section, the device row's desktop button |
+| `sidebar` | running-process counts, the Scratch folder pinned atop Projects, the device row's desktop button |
 | `devicePage` | the Scratch composer, "Terminal in ~", projects |
 | `composer` | dictation, prompt rewrite, the processes strip, attachments |
 | `timeline.tools` | `tools.tsx`'s switch on tool names |
@@ -618,7 +627,11 @@ limits) hide for the others. Built-in agents are listed in
   `thread.created` hook), `threads.promote`, `threads.continueIn`,
   `scratch.usage`; the `projects_list`, `project_create` (cloning through
   the clone plugin's service when given a URL) and `thread_start` tools, so
-  an agent can set up a project and hand work to a thread there; an agent
+  an agent can set up a project and hand work to a thread there;
+  `threads_list`, `thread_read` (an agent thread's conversation through the
+  agent service, a terminal's scrollback through the terminal's) and
+  `thread_send`, so an agent can see the other threads, pick up another
+  agent's work, or message it; an agent
   system prompt and starting mode (`auto`); the
   sidebar section, device page composer, thread header actions, the
   "Changes to this computer" filter, "Run in terminal" on `sudo` blocks.
@@ -647,6 +660,19 @@ Small, which makes them the first to move.
 - **done**: the `thread_done` tool, `threads.done`, the sidebar's "N done"
   group. Needs `agent.turnEnded` (only a completed turn counts) and
   `thread.touched` (clears it).
+
+### sudo (built-in)
+- **Contributes**: to every agent launch, a `sudo` shim first on PATH (the
+  real sudo with `-A`), `SUDO_ASKPASS` (`everywhere askpass`), the socket
+  and a token for the thread, revoked when the process ends; the system
+  prompt's "sudo works". The `sudo` feature; `SudoService.Usable` for
+  Scratch's prompt.
+- **How**: the helper connects to the plugin's socket; the plugin checks
+  the peer (SO_PEERCRED: the everywhere binary, child of a setuid-root sudo
+  run by this user), reads the command from that sudo, and asks with
+  `AgentService.Ask` (kind `sudo`, needs a secret). The password goes back
+  to the helper and sudo only. Linux only for now.
+- **Needs**: `agent.launch`, `AgentService.Ask`; the app's sudo card.
 
 ### push and alerts (built-in)
 - **Contributes**: worker part: Web Push, VAPID, subscriptions, the `notify`

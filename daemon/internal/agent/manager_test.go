@@ -667,7 +667,7 @@ func TestThreadArgsPerProcess(t *testing.T) {
 	h := newHarness(t)
 	var mu sync.Mutex
 	granted, released := 0, 0
-	h.m.ThreadArgs = func(threadID, projectID string) ([]string, func(), error) {
+	h.m.ThreadArgs = func(threadID, projectID string) (Launch, func(), error) {
 		mu.Lock()
 		defer mu.Unlock()
 		if threadID != h.thread || projectID == "" {
@@ -675,7 +675,7 @@ func TestThreadArgsPerProcess(t *testing.T) {
 		}
 		granted++
 		n := granted
-		return []string{"--mcp-config", "cfg" + strconv.Itoa(n)}, func() {
+		return Launch{Args: []string{"--mcp-config", "cfg" + strconv.Itoa(n)}}, func() {
 			mu.Lock()
 			released++
 			mu.Unlock()

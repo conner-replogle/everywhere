@@ -523,6 +523,17 @@ function Output({ text, error }: { text?: string; error?: boolean }) {
 
 function RequestLine({ event: e }: { event: Ev<"request"> }) {
   const allowed = e.decision === "allow" || e.decision === "allowSession";
+  if (e.kind === "sudo") {
+    const command = String(asInput(e.input).command ?? "sudo");
+    return (
+      <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+        {allowed ? <KeyRoundIcon className="size-3.5 shrink-0" /> : <XIcon className="size-3.5 shrink-0 text-destructive" />}
+        <span className="shrink-0">{allowed ? "Ran as root:" : "Denied root:"}</span>
+        <span className="min-w-0 truncate font-mono">{command}</span>
+        {e.text && <span className="shrink-0">· {e.text}</span>}
+      </div>
+    );
+  }
   return (
     <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
       {allowed ? <CheckIcon className="size-3.5" /> : <XIcon className="size-3.5 text-destructive" />}

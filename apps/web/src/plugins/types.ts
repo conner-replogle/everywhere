@@ -208,7 +208,7 @@ export interface WebPlugin {
   /** On a device's page, and in its menu in the sidebar. */
   device?: { header?: ComponentType<DeviceProps>[]; menu?: ComponentType<DeviceProps>[]; sections?: DeviceSection[] };
   sidebar?: {
-    /** Above Projects (Scratch). */
+    /** Pinned at the top of the Projects list (the Scratch folder). */
     sections?: SidebarSection[];
     /** On a thread's row (running processes). */
     threadBadges?: ComponentType<{ thread: Thread; deviceId?: string }>[];

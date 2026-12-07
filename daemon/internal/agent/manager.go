@@ -103,14 +103,14 @@ type Manager struct {
 	wakeMin time.Duration
 	// WorktreeDir holds the worktrees of threads that run in one.
 	WorktreeDir string
-	// ThreadArgs, if set, gives a thread's claude process extra CLI flags,
-	// like an MCP server of the daemon's own with a token for that thread.
-	// release is called once that process has ended.
-	ThreadArgs func(threadID, projectID string) (args []string, release func(), err error)
+	// ThreadArgs, if set, gives a thread's claude process extra CLI flags
+	// and environment, like an MCP server of the daemon's own with a token
+	// for that thread. release is called once that process has ended.
+	ThreadArgs func(threadID, projectID string) (l Launch, release func(), err error)
 	// ThreadMCP, if set, gives another agent's thread (one run through a
-	// harness) the daemon's MCP servers, with a token for that thread;
-	// release is called once its process has ended.
-	ThreadMCP func(threadID, projectID string) (servers []harness.MCPServer, release func(), err error)
+	// harness) the daemon's MCP servers, with a token for that thread, and
+	// extra environment; release is called once its process has ended.
+	ThreadMCP func(threadID, projectID string) (l Launch, release func(), err error)
 	// Notify, if set, is told when a thread needs the user or finishes a
 	// turn (for push notifications). It's called on its own goroutine.
 	Notify func(protocol.HubNotify)
@@ -188,6 +188,7 @@ func NewManager(st Store, dataDir string, onChange func()) *Manager {
 	}
 	m.start = m.startClaude
 	m.startAgent = func(ctx context.Context, o harness.StartOptions) (process, error) {
+		o.Env = threadEnv(os.Environ(), o.Env)
 		c, err := harness.Start(ctx, o)
 		if err != nil {
 			return nil, err
@@ -591,7 +592,7 @@ func (m *Manager) startClaude(ctx context.Context, o claude.Options) (process, e
 	if m.noteBuild(ctx, bin, env) {
 		go m.claudeChanged()
 	}
-	o.Binary, o.Env = bin, m.withToken(env)
+	o.Binary, o.Env = bin, threadEnv(m.withToken(env), o.Env)
 	return claude.Start(ctx, o)
 }
 

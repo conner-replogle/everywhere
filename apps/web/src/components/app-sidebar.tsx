@@ -11,6 +11,7 @@ import {
   ChevronsUpDownIcon,
   FolderIcon,
   FolderPlusIcon,
+  MessageSquarePlusIcon,
   CircleCheckIcon,
   HistoryIcon,
   HomeIcon,
@@ -63,6 +64,9 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { auth, useAuth } from "@/lib/auth";
@@ -121,7 +125,7 @@ const ARCHIVED_OPEN_KEY = "ew:archived-open";
 // Devices start collapsed: what's kept is that they were opened.
 const DEVICES_OPEN_KEY = "ew:devices-open";
 // Read when drawing, not at load: plugins import parts of the sidebar.
-/** Sections plugins add above Projects (Scratch), in order. */
+/** Folders plugins pin at the top of Projects (Scratch), in order. */
 const sidebarSections = () => BUILTIN.flatMap((p) => p.sidebar?.sections ?? []).sort((a, b) => a.order - b.order);
 /** What plugins show on a thread's row (running processes). */
 const threadBadges = () => BUILTIN.flatMap((p) => p.sidebar?.threadBadges ?? []);
@@ -207,7 +211,7 @@ const threadRecency = (t: Thread) => Math.max(t.lastOpenedAt ?? 0, t.createdAt);
 /** A project is as recent as its most recent thread. */
 const projectRecency = (r: ProjectRow) => Math.max(r.project.createdAt, ...r.threads.map(threadRecency));
 
-/** Scratch, and home on a device that has Scratch: shown in the Scratch section and on the device's page. */
+/** Scratch, and home on a device that has Scratch: shown in the pinned Scratch folder and on the device's page. */
 const isGeneral = (r: ProjectRow) => !!r.project.isScratch || (r.project.isHome && !!scratchProject(r.entry));
 
 /** Projects by name, each device's home folder after them. */
@@ -306,7 +310,7 @@ export function AppSidebar({
       )
       .sort(compareProjects(view.sort));
     if (view.group === "none") {
-      const threads = sorted.flatMap(({ entry, project, threads }) =>
+      const threads = sorted.filter((r) => !r.project.isScratch).flatMap(({ entry, project, threads }) =>
         threads.map((thread) => ({ entry, project, thread })),
       );
       return { group: "none" as const, threads: threads.sort(compareThreads(view.sort)) };
@@ -327,6 +331,14 @@ export function AppSidebar({
   }, [projects, list, view.sort, view.group]);
 
   const connectedEntries = list.filter(connected);
+  // Projects a thread can be started in from the header: Scratch and home first, then by name.
+  const pickable = useMemo(
+    () =>
+      projects
+        .filter((r) => connected(r.entry))
+        .sort((a, b) => Number(isGeneral(b)) - Number(isGeneral(a)) || Number(!!b.project.isScratch) - Number(!!a.project.isScratch) || byProjectName(a, b)),
+    [projects],
+  );
   const loading = devices === undefined || list.some((e) => e.conn.state === "connecting" && !e.projects.data);
 
   async function run(action: () => Promise<unknown>) {
@@ -663,48 +675,6 @@ export function AppSidebar({
         </span>
         <SearchButton />
       </div>
-      {sidebarSections().map(({ component: Section }, i) => (
-        <Section
-          key={i}
-          entries={list}
-          collapsed={collapsed}
-          toggle={toggle}
-          isActive={isActive}
-          threadRow={(entry, t, opts) => (
-            <ThreadRow
-              key={t.id}
-              deviceId={entry.deviceId}
-              thread={t}
-              active={isActive(entry, t)}
-              idle={opts?.idle ? idleAge(entry, t) : undefined}
-              detail={opts?.detail}
-              flat={opts?.flat}
-              actions={threadActions(entry, t, opts?.idle)}
-            />
-          )}
-          split={(entry, threads, after) => splitIdle(threads, (thread) => ({ entry, thread }), after)}
-          tucked={(key, entry, part, idleDays) =>
-            tucked(
-              key,
-              part,
-              (t) => (
-                <ThreadRow
-                  key={t.id}
-                  deviceId={entry.deviceId}
-                  thread={t}
-                  active={isActive(entry, t)}
-                  idle={idleAge(entry, t)}
-                  actions={threadActions(entry, t, true)}
-                />
-              ),
-              { idleDays },
-            )
-          }
-          newThreadItems={(entry, onPick) => <NewThreadItems entry={entry} claude={hasFeature(entry, "claude")} onPick={onPick} />}
-          onError={setActionError}
-        />
-      ))}
-
       <div className="flex h-9 shrink-0 items-center pr-1.5 pl-3">
         <span className="text-xs font-medium text-muted-foreground">Projects</span>
         <DropdownMenu>
@@ -746,6 +716,43 @@ export function AppSidebar({
             </DropdownMenuCheckboxItem>
           </DropdownMenuContent>
         </DropdownMenu>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              disabled={pickable.length === 0}
+              aria-label="New thread"
+              title="New thread"
+            >
+              <MessageSquarePlusIcon />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="max-h-[70vh] overflow-y-auto">
+            {connectedEntries.map((e, i) => {
+              const rows = pickable.filter((r) => r.entry === e);
+              if (rows.length === 0) return null;
+              const claude = hasFeature(e, "claude");
+              return (
+                <div key={e.deviceId}>
+                  {i > 0 && <DropdownMenuSeparator />}
+                  <DropdownMenuLabel>{multiDevice ? `New thread on ${deviceName(e)}` : "New thread in"}</DropdownMenuLabel>
+                  {rows.map(({ project: p }) => (
+                    <DropdownMenuSub key={p.id}>
+                      <DropdownMenuSubTrigger title={p.path}>
+                        <ProjectGlyph entry={e} project={p} enabled={hasFeature(e, "icons")} />
+                        <span className="max-w-56 truncate">{projectLabel(p)}</span>
+                      </DropdownMenuSubTrigger>
+                      <DropdownMenuSubContent>
+                        <NewThreadItems entry={e} claude={claude} onPick={(kind) => newThread(e, p.id, kind)} />
+                      </DropdownMenuSubContent>
+                    </DropdownMenuSub>
+                  ))}
+                </div>
+              );
+            })}
+          </DropdownMenuContent>
+        </DropdownMenu>
         {connectedEntries.length > 1 ? (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -778,6 +785,47 @@ export function AppSidebar({
 
       <nav className="min-h-0 flex-1 overflow-y-auto px-1.5 py-1.5" aria-label="Projects and threads">
         {loading && projects.length === 0 && <SidebarSkeleton />}
+        {sidebarSections().map(({ component: Section }, i) => (
+          <Section
+            key={i}
+            entries={list}
+            collapsed={collapsed}
+            toggle={toggle}
+            isActive={isActive}
+            threadRow={(entry, t, opts) => (
+              <ThreadRow
+                key={t.id}
+                deviceId={entry.deviceId}
+                thread={t}
+                active={isActive(entry, t)}
+                idle={opts?.idle ? idleAge(entry, t) : undefined}
+                detail={opts?.detail}
+                flat={opts?.flat}
+                actions={threadActions(entry, t, opts?.idle)}
+              />
+            )}
+            split={(entry, threads, after) => splitIdle(threads, (thread) => ({ entry, thread }), after)}
+            tucked={(key, entry, part, idleDays) =>
+              tucked(
+                key,
+                part,
+                (t) => (
+                  <ThreadRow
+                    key={t.id}
+                    deviceId={entry.deviceId}
+                    thread={t}
+                    active={isActive(entry, t)}
+                    idle={idleAge(entry, t)}
+                    actions={threadActions(entry, t, true)}
+                  />
+                ),
+                { idleDays },
+              )
+            }
+            newThreadItems={(entry, onPick) => <NewThreadItems entry={entry} claude={hasFeature(entry, "claude")} onPick={onPick} />}
+            onError={setActionError}
+          />
+        ))}
         {!loading && devices && devices.length > 0 && (shown.group === "none" ? projects.length === 0 : !projects.some((r) => !isGeneral(r))) && (
           <p className="px-2 py-1 text-xs text-muted-foreground">
             {connectedEntries.length === 0 ? "No device is connected." : "No projects yet."}

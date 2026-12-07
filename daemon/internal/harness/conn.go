@@ -81,6 +81,8 @@ type StartOptions struct {
 	Resume      string
 	Model, Mode string
 	MCP         []MCPServer
+	// Env is the agent's whole environment; nil inherits the daemon's.
+	Env []string
 }
 
 // MCPServer is an MCP server (over HTTP) the agent gets.
@@ -97,7 +99,7 @@ func Start(ctx context.Context, o StartOptions) (*Conn, error) {
 		tools: map[string]*toolCall{}, pending: map[string]*permission{},
 	}
 	c.wake = sync.NewCond(&c.mu)
-	conn, err := startACP(o.Agent.Command, o.Dir, nil, c.onNotify, c.onRequest)
+	conn, err := startACP(o.Agent.Command, o.Dir, o.Env, c.onNotify, c.onRequest)
 	if err != nil {
 		return nil, err
 	}

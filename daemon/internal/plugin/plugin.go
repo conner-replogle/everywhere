@@ -117,7 +117,8 @@ type Host interface {
 	AddKind(k KindHandler)
 	// AddTools adds tools to the daemon's MCP server for claude threads.
 	AddTools(tools ...Tool)
-	// ContributeAgent adds to every claude process the agent plugin starts.
+	// ContributeAgent adds to every agent process the agent plugin starts
+	// (see AgentContribution for what applies to agents other than claude).
 	ContributeAgent(fn func(AgentLaunch) AgentContribution)
 	// DecorateThread fills a thread's live fields (running, counts) when
 	// it's listed.
@@ -269,16 +270,23 @@ type AgentLaunch struct {
 	Scratch bool
 }
 
-// AgentContribution is what a plugin adds to a claude launch.
+// AgentContribution is what a plugin adds to a claude launch. Env, Path and
+// Release apply to other agents' processes too; the rest is claude's.
 type AgentContribution struct {
 	// SystemPrompt is appended to claude's system prompt.
 	SystemPrompt []string
 	// AllowedTools are allowed without asking (full names).
 	AllowedTools []string
-	Env          map[string]string
-	AddDirs      []string
+	// Env is set in the process's environment.
+	Env map[string]string
+	// Path are directories put first on the process's PATH.
+	Path    []string
+	AddDirs []string
 	// MCPServers are more MCP servers for this claude, by name.
 	MCPServers map[string]any
+	// Release, if set, is called once the process has ended (or didn't
+	// start), to give back what the contribution handed out, like a token.
+	Release func()
 }
 
 // Merge adds o to c.
@@ -286,6 +294,14 @@ func (c *AgentContribution) Merge(o AgentContribution) {
 	c.SystemPrompt = append(c.SystemPrompt, o.SystemPrompt...)
 	c.AllowedTools = append(c.AllowedTools, o.AllowedTools...)
 	c.AddDirs = append(c.AddDirs, o.AddDirs...)
+	c.Path = append(c.Path, o.Path...)
+	if o.Release != nil {
+		if prev := c.Release; prev != nil {
+			c.Release = func() { prev(); o.Release() }
+		} else {
+			c.Release = o.Release
+		}
+	}
 	for k, v := range o.Env {
 		if c.Env == nil {
 			c.Env = map[string]string{}

@@ -15,6 +15,7 @@ import (
 	"github.com/conner-replogle/everywhere/daemon/internal/plugins/processes"
 	"github.com/conner-replogle/everywhere/daemon/internal/plugins/scratch"
 	"github.com/conner-replogle/everywhere/daemon/internal/plugins/share"
+	"github.com/conner-replogle/everywhere/daemon/internal/plugins/sudo"
 	"github.com/conner-replogle/everywhere/daemon/internal/plugins/telemetry"
 	"github.com/conner-replogle/everywhere/daemon/internal/plugins/terminal"
 	"github.com/conner-replogle/everywhere/daemon/internal/plugins/tunnel"
@@ -37,6 +38,7 @@ func Plugins() []plugin.Plugin {
 		share.New(),
 		done.New(),
 		goal.New(),
+		sudo.New(),
 		tunnel.New(),
 	}
 }

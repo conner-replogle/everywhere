@@ -173,7 +173,10 @@ const (
 	// FeatureHarnessQueue: a prompt sent while another agent works is passed
 	// on after the one before it, in the same turn.
 	FeatureHarnessQueue = "harnessQueue"
-	FeaturePin          = "pin" // Thread.pinnedAt and seenAt, threads.pin and threads.seen
+	// FeatureSudo: agents' sudo asks the user (AgentRequest kind sudo,
+	// answered with respond's password).
+	FeatureSudo = "sudo"
+	FeaturePin  = "pin" // Thread.pinnedAt and seenAt, threads.pin and threads.seen
 	// FeatureAutoUpdate: updating when idle; UpdateInfo.auto, waiting and
 	// lastAuto, and device.setAutoUpdate.
 	FeatureAutoUpdate = "autoUpdate"
@@ -571,7 +574,7 @@ type TermError struct {
 //   - send {text, attachments?}: a prompt; starts or resumes claude as needed.
 //     Attachments are ids from finished uploads.
 //   - interrupt
-//   - respond {requestId, decision, message?, answers?}
+//   - respond {requestId, decision, message?, answers?, secret?}
 //   - setMode {mode}, setModel {model}
 //   - setWorkspace {workspace, baseBranch}: before the first prompt only
 //   - setEffort {effort}: low | medium | high | xhigh | max, or "" for the
@@ -589,8 +592,11 @@ type AgentClientMsg struct {
 	Decision  string            `json:"decision,omitempty"` // allow | allowSession | deny
 	Message   string            `json:"message,omitempty"`  // deny: feedback for claude
 	Answers   map[string]string `json:"answers,omitempty"`  // question requests: question -> answer
-	Mode      string            `json:"mode,omitempty"`
-	Model     string            `json:"model,omitempty"`
+	// Secret goes with allow for a request that needs one (a sudo's
+	// password), to the plugin that asked only: never logged or stored.
+	Secret string `json:"secret,omitempty"`
+	Mode   string `json:"mode,omitempty"`
+	Model  string `json:"model,omitempty"`
 	// Workspace is local | worktree.
 	Workspace   string   `json:"workspace,omitempty"`
 	BaseBranch  string   `json:"baseBranch,omitempty"`
@@ -852,8 +858,11 @@ type GitInfo struct {
 
 // AgentRequest is a prompt waiting for the user.
 type AgentRequest struct {
-	ID              string          `json:"id"`
-	Kind            string          `json:"kind"` // tool | question | plan
+	ID string `json:"id"`
+	// Kind is tool | question | plan, or a plugin's own (Manager.Ask): the
+	// sudo plugin's sudo wants the user's password for the command in Input
+	// ({command, prompt, retry}).
+	Kind            string          `json:"kind"`
 	ToolName        string          `json:"toolName"`
 	ToolUseID       string          `json:"toolUseId"`
 	Input           json.RawMessage `json:"input"`

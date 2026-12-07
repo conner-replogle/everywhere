@@ -1,6 +1,7 @@
 package plugin
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"time"
@@ -16,6 +17,7 @@ const (
 	ServiceTerminal = "terminal"
 	ServiceDesktop  = "desktop"
 	ServiceClone    = "clone"
+	ServiceSudo     = "sudo"
 )
 
 // AgentService is the agent (Claude Code) plugin's, for plugins that talk to
@@ -46,11 +48,36 @@ type AgentService interface {
 	Status(threadID string) (running bool, status string)
 	// Conversation is the thread's log, oldest first (up to limit events).
 	Conversation(threadID string, limit int) ([]json.RawMessage, error)
+	// Ask puts a question to the thread's user while its agent runs, shown
+	// with the agent's own prompts as a pending request of a.Kind (which the
+	// app must know how to draw). It returns their answer, or an error when
+	// ctx ends, the agent stops or the thread closes first.
+	Ask(ctx context.Context, threadID string, a AgentAsk) (AgentAnswer, error)
 	// AddAgent adds a coding agent that speaks the Agent Client Protocol:
 	// threads of its kind run it, drawn by the agent view. The kind is the
 	// caller's (h is the caller's host); remove stops its threads and
 	// forgets it, for when the caller stops.
 	AddAgent(h Host, a AgentDef) (remove func())
+}
+
+// AgentAsk is a plugin's question for a thread's user.
+type AgentAsk struct {
+	// Kind is the pending request's kind, like "sudo"; not one of the
+	// agent's own (tool, question, plan).
+	Kind string
+	// Input is what the app shows, kept in the thread's log with the answer.
+	Input json.RawMessage
+	// NeedsSecret: allowing takes something the user types (a password).
+	NeedsSecret bool
+}
+
+// AgentAnswer is the user's answer to an AgentAsk.
+type AgentAnswer struct {
+	Decision string // allow | deny
+	Message  string // deny: the user's reason, if they gave one
+	// Secret is what the user typed, for the asking plugin only: it isn't
+	// logged or kept anywhere.
+	Secret string
 }
 
 // AgentDef is a coding agent another plugin adds.
@@ -71,6 +98,12 @@ type TerminalService interface {
 	Type(threadID string, input []byte, cols, rows uint16) error
 	// Scrollback is the shell's recent output.
 	Scrollback(threadID string) []byte
+}
+
+// SudoService is the sudo plugin's.
+type SudoService interface {
+	// Usable: an agent's sudo asks the user in the app here.
+	Usable() bool
 }
 
 // DesktopService is the desktop plugin's.

@@ -10,9 +10,11 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/conner-replogle/everywhere/daemon/internal/plugin"
 	"github.com/conner-replogle/everywhere/daemon/internal/plugin/plugintest"
 	browserplugin "github.com/conner-replogle/everywhere/daemon/internal/plugins/browser"
 	"github.com/conner-replogle/everywhere/daemon/internal/protocol"
@@ -37,7 +39,7 @@ func testAgent(t *testing.T) (*Plugin, *plugintest.Core, string) {
 
 func TestClaudeArgs(t *testing.T) {
 	p, _, th := testAgent(t)
-	args, release, err := p.claudeArgs(th, "")
+	args, release, err := p.ClaudeArgs(th, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +106,7 @@ func TestLiveMCP(t *testing.T) {
 	defer site.Close()
 
 	p, _, th := testAgent(t)
-	args, release, err := p.claudeArgs(th, "")
+	args, release, err := p.ClaudeArgs(th, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +143,7 @@ func TestLiveMCP(t *testing.T) {
 func TestClaudeArgsInstructions(t *testing.T) {
 	p, _, th := testAgent(t)
 	prompt := func() string {
-		args, release, err := p.claudeArgs(th, "")
+		args, release, err := p.ClaudeArgs(th, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -173,5 +175,56 @@ func TestClaudeArgsInstructions(t *testing.T) {
 	}
 	if s := prompt(); s != "" {
 		t.Fatalf("prompt after clearing = %q", s)
+	}
+}
+
+// contributor is a plugin that contributes env, PATH and a release to
+// every agent launch.
+type contributor struct{ released atomic.Int32 }
+
+func (c *contributor) Manifest() plugin.Manifest {
+	return plugin.Manifest{ID: "contrib", API: plugin.API, Requires: []string{"agent"}}
+}
+func (c *contributor) Stop() {}
+func (c *contributor) Start(h plugin.Host) error {
+	h.ContributeAgent(func(l plugin.AgentLaunch) plugin.AgentContribution {
+		return plugin.AgentContribution{
+			Env: map[string]string{"FOO": l.ThreadID}, Path: []string{"/shim"},
+			Release: func() { c.released.Add(1) },
+		}
+	})
+	return nil
+}
+
+func TestContributedEnvAndRelease(t *testing.T) {
+	p := New()
+	c := &contributor{}
+	_, core := plugintest.Start(t, p, browserplugin.New(), c)
+	proj, _ := core.St.CreateProject(t.TempDir(), "")
+	th, _ := core.St.CreateThread(proj.ID, "", protocol.ThreadClaude)
+
+	l, release, err := p.claudeArgs(th.ID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(l.Env, " "); got != "FOO="+th.ID+" PATH=/shim" {
+		t.Fatalf("claude env = %q", got)
+	}
+	release()
+	if c.released.Load() != 1 {
+		t.Fatal("the contribution wasn't released with the process")
+	}
+
+	// Other agents get the environment too.
+	l, release, err = p.harnessMCP(th.ID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(l.Env, " "); got != "FOO="+th.ID+" PATH=/shim" || len(l.MCP) != 1 {
+		t.Fatalf("harness launch = %+v", l)
+	}
+	release()
+	if c.released.Load() != 2 {
+		t.Fatal("the harness contribution wasn't released")
 	}
 }

@@ -247,6 +247,11 @@ func (s service) Send(threadID, text string) error {
 	return s.p.m.Request(threadID, protocol.AgentClientMsg{T: "send", Text: text})
 }
 
+func (s service) Ask(ctx context.Context, threadID string, a plugin.AgentAsk) (plugin.AgentAnswer, error) {
+	ans, err := s.p.m.Ask(ctx, threadID, agent.Ask{Kind: a.Kind, Input: a.Input, NeedsSecret: a.NeedsSecret})
+	return plugin.AgentAnswer{Decision: ans.Decision, Message: ans.Message, Secret: ans.Secret}, err
+}
+
 func (s service) MarkDone(threadID string) (bool, error) { return s.p.m.MarkDone(threadID) }
 
 func (s service) Goal(threadID string) (*protocol.AgentGoal, error) { return s.p.m.Goal(threadID) }

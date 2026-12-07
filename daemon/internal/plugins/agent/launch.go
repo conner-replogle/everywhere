@@ -8,31 +8,61 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/conner-replogle/everywhere/daemon/internal/agent"
 	"github.com/conner-replogle/everywhere/daemon/internal/harness"
 	"github.com/conner-replogle/everywhere/daemon/internal/mcp"
 	"github.com/conner-replogle/everywhere/daemon/internal/plugin"
 )
 
-// claudeArgs gives a claude thread's process the daemon's MCP server, with
-// a token of its own, lets it use the tools plugins marked safe without
-// asking, and adds what plugins contribute (system prompt, directories,
-// MCP servers).
-// The config goes in a private file: on the command line, other users on
-// the machine could read the token from the process list.
-func (p *Plugin) claudeArgs(threadID, projectID string) ([]string, func(), error) {
-	key, err := p.h.Threads().Owner(threadID)
-	if err != nil {
-		return nil, nil, err
-	}
+// contributions are what plugins add to the thread's next process. Their
+// Release must be called once it has ended.
+func (p *Plugin) contributions(threadID, projectID string) plugin.AgentContribution {
 	launch := plugin.AgentLaunch{ThreadID: threadID, ProjectID: projectID}
 	if a, err := p.h.Store().AgentThread(threadID); err == nil {
 		launch.Dir, launch.Scratch = a.Dir, a.Scratch
 	}
-	contrib := p.h.AgentContributions(launch)
+	return p.h.AgentContributions(launch)
+}
 
-	endpoint, token, revoke, err := p.h.Tools().Grant(mcp.Caller{ThreadID: threadID, Browser: key})
+// contribEnv is a contribution's Env and Path as a Launch's Env.
+func contribEnv(c plugin.AgentContribution) []string {
+	var env []string
+	for k, v := range c.Env {
+		if k != "PATH" {
+			env = append(env, k+"="+v)
+		}
+	}
+	slices.Sort(env)
+	if len(c.Path) > 0 {
+		env = append(env, "PATH="+strings.Join(c.Path, string(os.PathListSeparator)))
+	}
+	return env
+}
+
+// claudeArgs gives a claude thread's process the daemon's MCP server, with
+// a token of its own, lets it use the tools plugins marked safe without
+// asking, and adds what plugins contribute (system prompt, directories,
+// MCP servers, environment).
+// The config goes in a private file: on the command line, other users on
+// the machine could read the token from the process list.
+func (p *Plugin) claudeArgs(threadID, projectID string) (agent.Launch, func(), error) {
+	key, err := p.h.Threads().Owner(threadID)
 	if err != nil {
-		return nil, nil, err
+		return agent.Launch{}, nil, err
+	}
+	contrib := p.contributions(threadID, projectID)
+	endpoint, token, revokeToken, err := p.h.Tools().Grant(mcp.Caller{ThreadID: threadID, Browser: key})
+	if err != nil {
+		if contrib.Release != nil {
+			contrib.Release()
+		}
+		return agent.Launch{}, nil, err
+	}
+	revoke := func() {
+		revokeToken()
+		if contrib.Release != nil {
+			contrib.Release()
+		}
 	}
 	servers := map[string]any{plugin.ToolServerName: map[string]any{
 		"type":    "http",
@@ -47,16 +77,16 @@ func (p *Plugin) claudeArgs(threadID, projectID string) ([]string, func(), error
 	cfg, err := json.Marshal(map[string]any{"mcpServers": servers})
 	if err != nil {
 		revoke()
-		return nil, nil, err
+		return agent.Launch{}, nil, err
 	}
 	if err := os.MkdirAll(p.mcpDir, 0o700); err != nil {
 		revoke()
-		return nil, nil, err
+		return agent.Launch{}, nil, err
 	}
 	f, err := os.CreateTemp(p.mcpDir, threadID+"-*.json")
 	if err != nil {
 		revoke()
-		return nil, nil, err
+		return agent.Launch{}, nil, err
 	}
 	path := f.Name()
 	_, werr := f.Write(cfg)
@@ -69,7 +99,7 @@ func (p *Plugin) claudeArgs(threadID, projectID string) ([]string, func(), error
 	}
 	if werr != nil {
 		release()
-		return nil, nil, fmt.Errorf("writing mcp config: %w", werr)
+		return agent.Launch{}, nil, fmt.Errorf("writing mcp config: %w", werr)
 	}
 	allowed := slices.Compact(slices.Sorted(slices.Values(append(p.h.Tools().Allowed(), contrib.AllowedTools...))))
 	args := []string{"--mcp-config", path, "--allowedTools", strings.Join(allowed, ",")}
@@ -83,7 +113,7 @@ func (p *Plugin) claudeArgs(threadID, projectID string) ([]string, func(), error
 	if len(contrib.SystemPrompt) > 0 {
 		args = append(args, "--append-system-prompt", strings.Join(contrib.SystemPrompt, "\n\n"))
 	}
-	return args, release, nil
+	return agent.Launch{Args: args, Env: contribEnv(contrib)}, release, nil
 }
 
 // clearMCPConfigs removes configs left by a daemon that didn't exit
@@ -97,22 +127,33 @@ func clearMCPConfigs(dir string) {
 
 // ClaudeArgs is what a claude process for the thread is started with, for tests.
 func (p *Plugin) ClaudeArgs(threadID, projectID string) ([]string, func(), error) {
-	return p.claudeArgs(threadID, projectID)
+	l, release, err := p.claudeArgs(threadID, projectID)
+	return l.Args, release, err
 }
 
 // harnessMCP gives another agent's thread the daemon's MCP server, with a
-// token of its own, and what plugins contribute that's reachable over HTTP.
-func (p *Plugin) harnessMCP(threadID, projectID string) ([]harness.MCPServer, func(), error) {
+// token of its own, and the environment plugins contribute.
+func (p *Plugin) harnessMCP(threadID, projectID string) (agent.Launch, func(), error) {
 	key, err := p.h.Threads().Owner(threadID)
 	if err != nil {
-		return nil, nil, err
+		return agent.Launch{}, nil, err
 	}
-	endpoint, token, revoke, err := p.h.Tools().Grant(mcp.Caller{ThreadID: threadID, Browser: key})
+	endpoint, token, revokeToken, err := p.h.Tools().Grant(mcp.Caller{ThreadID: threadID, Browser: key})
 	if err != nil {
-		return nil, nil, err
+		return agent.Launch{}, nil, err
 	}
-	return []harness.MCPServer{{
-		Name: plugin.ToolServerName, URL: endpoint,
-		Headers: map[string]string{"Authorization": "Bearer " + token},
-	}}, revoke, nil
+	contrib := p.contributions(threadID, projectID)
+	release := func() {
+		revokeToken()
+		if contrib.Release != nil {
+			contrib.Release()
+		}
+	}
+	return agent.Launch{
+		MCP: []harness.MCPServer{{
+			Name: plugin.ToolServerName, URL: endpoint,
+			Headers: map[string]string{"Authorization": "Bearer " + token},
+		}},
+		Env: contribEnv(contrib),
+	}, release, nil
 }

@@ -671,8 +671,9 @@ machine, a quick task, some files. Feature `scratch`.
 - **Claude**: a Scratch claude thread starts in `auto` unless a mode is
   passed. Its claude gets `--append-system-prompt`, saying where it is (the
   device, OS, its folder), to put its files in the folder, that it runs as
-  the user without root (a command needing sudo goes in a fenced `sh` block
-  starting with `sudo`, which the app offers to type into a terminal), to
+  the user without root (on Linux, sudo asks the user in the app, through
+  the sudo plugin; elsewhere a command needing sudo goes in a fenced `sh`
+  block starting with `sudo`, which the app offers to type into a terminal), to
   diagnose read-only first, and to say what it'll change before changing the
   system. When remote desktop is usable it's told about the desktop tools.
   Those stay allowed as for any thread.
@@ -688,9 +689,11 @@ machine, a quick task, some files. Feature `scratch`.
   folder (up to 200 000 entries). `tabs.create {kind: "terminal", input}`
   types input into the new shell without running it.
 - **Web app**: Scratch and home leave the Projects list (on daemons that have
-  Scratch). The sidebar's Scratch section lists the Scratch threads in use on every
-  device (pinned, then newest), an "N earlier" row that opens the done and
-  idle ones in place, and a + menu; device names link to the device page. The
+  Scratch). The sidebar's Projects list has a Scratch folder pinned at its
+  top (whatever the sort or grouping) that lists the Scratch threads in use on
+  every device (pinned, then newest), an "N earlier" row that opens the done
+  and idle ones in place, and a + that lists each device with the threads it
+  can start; device names link to the device page. The
   device page (`/d/$deviceId`) has a Scratch composer, what Claude can do there (Auto, no root, screen
   access), Scratch threads with file counts, search across the device's
   threads, archived ones, the folder's size and path, home (with "Terminal
@@ -971,10 +974,7 @@ its header; `pinnedAt`, on the daemon so every device agrees) are listed
 first and never tucked away, idle or done. Daemons without `pin` keep the
 older per-browser "Keep in list". With tucking on, each project lists at most
 5 threads (pinned and open ones always, then the most recently touched, in
-the list's order); the rest go under an "N more" row. Above Scratch, a
-**Recent** section lists the 5 threads most recently opened in this browser
-(the thread page's tabs), across projects and devices, each with its project
-(and device); it shows once there are two, and folds like the others. A thread is never tucked away while it's open, running (live
+the list's order); the rest go under an "N more" row. A thread is never tucked away while it's open, running (live
 shell or claude process), working, starting, waiting on the user, or has
 processes running, or when it has no usable timestamp. Opening an idle thread,
 or its "Keep in list" action, puts it back; "Hide done and idle threads" in

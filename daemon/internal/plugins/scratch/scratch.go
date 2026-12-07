@@ -40,7 +40,7 @@ func New() *Plugin { return &Plugin{} }
 func (p *Plugin) Manifest() plugin.Manifest {
 	return plugin.Manifest{
 		ID: "scratch", Title: "Scratch", API: plugin.API, Builtin: true,
-		Optional:    []string{"agent", "clone"},
+		Optional:    []string{"agent", "clone", "terminal"},
 		Permissions: []string{plugin.PermFSWrite, plugin.PermAgentLaunch, plugin.PermAgentRead, plugin.PermAgentTools},
 		Features:    []string{protocol.FeatureScratch},
 	}
@@ -74,7 +74,7 @@ func (p *Plugin) Start(h plugin.Host) error {
 		}
 	})
 	if _, ok := h.Service(plugin.ServiceAgent); ok {
-		for _, t := range p.tools() {
+		for _, t := range append(p.tools(), p.threadTools()...) {
 			h.AddTools(plugin.Tool{Tool: t})
 		}
 	}
@@ -251,9 +251,13 @@ func (p *Plugin) prompt(dir string) string {
 	fmt.Fprintf(&b, "Your working directory, %s, is this thread's own scratch folder. ", dir)
 	b.WriteString("Put files you make there (scripts, downloads, reports, converted files); it's kept until the user deletes it. ")
 	b.WriteString("You can read and work anywhere on the computer as needed, but don't scatter files elsewhere unless asked.\n\n")
-	fmt.Fprintf(&b, "You run as %s, without root. sudo can't work here: no password prompt reaches you. ", who)
-	b.WriteString("When something needs root, show the exact command in a fenced sh code block that starts with sudo, and say why: ")
-	b.WriteString("the user can open it in a terminal tab with one click, check it and run it with their password.\n\n")
+	if s, ok := plugin.Lookup[plugin.SudoService](p.h, plugin.ServiceSudo); ok && s.Usable() {
+		fmt.Fprintf(&b, "You run as %s, without root. When something needs root, run it with sudo: the user approves each sudo command in the app.\n\n", who)
+	} else {
+		fmt.Fprintf(&b, "You run as %s, without root. sudo can't work here: no password prompt reaches you. ", who)
+		b.WriteString("When something needs root, show the exact command in a fenced sh code block that starts with sudo, and say why: ")
+		b.WriteString("the user can open it in a terminal tab with one click, check it and run it with their password.\n\n")
+	}
 	b.WriteString("Diagnose with read-only commands first (logs, status, listings) and explain what you find in plain terms. ")
 	b.WriteString("Before you change the system (services, packages, settings, config files outside your folder, deleting anything), ")
 	b.WriteString("say what you'll change and why, and how to undo it.\n\n")

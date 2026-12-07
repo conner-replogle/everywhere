@@ -355,7 +355,8 @@ export interface PluginKind {
  * includeArchived. autoUpdate: updating when idle (UpdateInfo.auto,
  * waiting, lastAuto; device.setAutoUpdate). goal: goal mode
  * (AgentState.goal, the agent request goal, /goal prompts and the agent's
- * goal_get and goal_update tools).
+ * goal_get and goal_update tools). sudo: agents' sudo asks the user
+ * (AgentRequest kind sudo, answered with respond's password).
  */
 export type DeviceFeature =
   | "plugins"
@@ -385,7 +386,8 @@ export type DeviceFeature =
   | "iceRestart"
   | "goal"
   | "harnessAuth"
-  | "harnessQueue";
+  | "harnessQueue"
+  | "sudo";
 
 /**
  * What desktop.start captures: a monitor by name, or a window by id
@@ -1260,6 +1262,8 @@ export type AgentClientMsg =
       message?: string;
       /** question requests: question text -> chosen answer. */
       answers?: Record<string, string>;
+      /** With allow, for a request that needs it (sudo's password): goes to the plugin that asked only, never logged. */
+      secret?: string;
     }
   /** Claude's permission modes, or another agent's own (AgentState.modes). */
   | { t: "setMode"; mode: PermissionMode | (string & {}) }
@@ -1499,7 +1503,8 @@ export type UploadResult = { t: "done"; attachment: AgentAttachment } | { t: "er
 /** A prompt waiting for the user. */
 export interface AgentRequest {
   id: string;
-  kind: "tool" | "question" | "plan";
+  /** Or a plugin's own kind. sudo: the agent's sudo wants the user's password; input is {@link SudoInput}. */
+  kind: "tool" | "question" | "plan" | "sudo";
   toolName: string;
   toolUseId: string;
   input: unknown;
@@ -1508,6 +1513,13 @@ export interface AgentRequest {
   decisionReason?: string;
   /** Whether "allow for this session" is offered. */
   canAllowSession: boolean;
+}
+
+/** A sudo request's input: the command sudo runs, sudo's prompt, and whether the last password was wrong. */
+export interface SudoInput {
+  command: string;
+  prompt?: string;
+  retry?: boolean;
 }
 
 export interface AgentStreaming {
@@ -1554,6 +1566,8 @@ export type AgentEvent = AgentEventBase &
         decision: "allow" | "allowSession" | "deny" | "canceled";
         answers?: Record<string, string>;
         text?: string;
+        /** sudo requests: {command}. */
+        input?: unknown;
       }
     | {
         type: "turn";
